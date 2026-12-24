@@ -19,6 +19,7 @@ import ast
 import hashlib
 import mmap
 import os
+import posixpath
 import re
 import shutil
 import subprocess
@@ -59,6 +60,10 @@ def package_path(label: str) -> str:
     path, _, target = label.removeprefix("//").rstrip("/").partition(":")
     if label.startswith((":", "@")) or (target and target != Path(path).name):
         sys.exit(f"{label}: only a package's main crate can be named, as in //library/os")
+    # One spelling for each package: `is_library` and the output folders go by it.
+    path = posixpath.normpath(path)
+    if path.startswith("/") or path.split("/")[0] == "..":
+        sys.exit(f"{label}: name a package by its path inside rattle/, as in library/os")
     return path
 
 
@@ -134,7 +139,10 @@ class Prover:
 
     def package(self, path: str) -> Package:
         if path not in self.packages:
-            self.packages[path] = read_package(path)
+            package = self.packages[path] = read_package(path)
+            for dep in package.deps if package.sliced else ():
+                if not self.package(dep).sliced:
+                    sys.exit(f"{path}: a sliced crate can't depend on {dep}, which isn't sliced")
         return self.packages[path]
 
     def below(self, package: Package) -> list[Package]:
